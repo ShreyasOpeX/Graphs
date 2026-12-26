@@ -1,5 +1,7 @@
 # Graphs — Pattern-Based DSA Revision Guide (Java)
 
+> New to graphs? Read [00 — Graph Fundamentals](00-GRAPH_FUNDAMENTALS.md) first, then return here.
+
 > Revision-first notes: recognize the pattern, initialize the right state, reuse the template, and know exactly what changes per question. No graph-definition chapter. Code is Java-first. Templates are starting points; adapt signatures and state to the problem constraints.
 
 ## Contents
@@ -186,7 +188,24 @@ for (int i = 0; i < n; i++) {
 - Cycle detection: carry parent for undirected graphs, or use 3-state DFS for directed graphs.
 - Number of provinces: iterate through every unvisited node (often input is an adjacency matrix).
 
-**Complexity:** (O(V+E)) time, (O(V)) auxiliary space (excluding graph storage). Recursive DFS can overflow the Java stack on very deep graphs; iterative DFS is an option.
+**Complexity:** `O(V + E)` time, `O(V)` auxiliary space (excluding graph storage). Recursive DFS can overflow the Java stack on very deep graphs; iterative DFS is an option.
+
+### Diagram and dry run: connected components
+
+```text
+0 --- 1 --- 2     3 --- 4     5
+```
+
+Scan vertices in ascending order and neighbors in ascending order. Initially all are unvisited.
+
+| Outer-loop action | DFS discovery order | Visited set after DFS | Components |
+|---|---|---|---:|
+| Start at 0 | 0,1,2 | {0,1,2} | 1 |
+| Skip 1,2 | — | {0,1,2} | 1 |
+| Start at 3 | 3,4 | {0,1,2,3,4} | 2 |
+| Skip 4; start at 5 | 5 | {0,1,2,3,4,5} | 3 |
+
+The isolated vertex 5 is its own component. For the detailed call-stack trace, see [fundamentals: DFS](00-GRAPH_FUNDAMENTALS.md#6-dfs-from-first-principles).
 
 ---
 
@@ -260,6 +279,28 @@ while (!queue.isEmpty()) {
 
 **Changes:** target predicate, neighbor generation, visited representation, and what each BFS level means. For plain unweighted shortest path, first discovery gives the minimum distance.
 
+### Diagram and dry run: shortest distance
+
+```text
+    0
+   / \
+  1   2
+   \ /
+    3
+```
+
+Start at 0, process neighbors in ascending order, and mark on enqueue. Distances are indexed by node.
+
+| Step | Poll | Queue after processing | dist[0..3] |
+|---|---:|---|---|
+| Initialize | — | [0] | [0,-1,-1,-1] |
+| 1 | 0 | [1,2] | [0,1,1,-1] |
+| 2 | 1 | [2,3] | [0,1,1,2] |
+| 3 | 2 | [3] | [0,1,1,2] |
+| 4 | 3 | [] | [0,1,1,2] |
+
+Answer to minimum moves from 0 to 3: 2. If you need shortest distances, the distance array doubles as visited. See [fundamentals: BFS](00-GRAPH_FUNDAMENTALS.md#5-bfs-from-first-principles) for the visited-set trace.
+
 ---
 
 ## 5. Implicit / state-space graphs
@@ -307,6 +348,24 @@ Here `State` is a placeholder, not a Java built-in type. Replace it with the act
 4. Invalid/dead states (e.g. deadends in Open Lock).
 5. Whether the answer is BFS steps or just reachability (DFS may suffice).
 
+### Diagram and dry run: Open Lock (implicit neighbors)
+
+```text
+                              "0000"
+        /       |       |       |       ...       \
+     "1000"  "9000"  "0100"  "0900"              "0009"
+```
+
+States are digit strings; each single-wheel ±1 rotation (with wraparound 0 ↔ 9) is an edge. For target "0002" and no deadends:
+
+| BFS level | Relevant states/actions | Moves |
+|---|---|---:|
+| 0 | Queue starts with "0000"; mark visited | 0 |
+| 1 | Generate 8 distinct one-rotation states, including "0001" | 1 |
+| 2 | Expanding "0001" can generate "0002"; when popped, the target is found | 2 |
+
+Other states in level 2 may be processed first; that does not change the result. Java's String is immutable: copy to a char array, change one position, then create a new String. Reject deadends before enqueueing and reject a blocked start. No explicit adjacency list is necessary.
+
 ---
 
 ## 6. Undirected cycle detection
@@ -332,12 +391,32 @@ boolean hasCycle(int node, int parent,
 Run it from every unvisited node if the graph can be disconnected.
 
 ### What changes?
-- For a tree check: graph must be connected and acyclic; commonly also verify edge count (E=V-1).
+- For a tree check: graph must be connected and acyclic; commonly also verify edge count `E = V - 1`.
 - For a simple undirected graph, parent-based DFS works. Be careful with multigraphs/parallel edges; edge IDs may be needed to distinguish the exact parent edge.
 - For incremental undirected edges, DSU is often simpler.
 - **Do not use this parent rule for directed cycle detection.**
 
 Example: [684. Redundant Connection](https://leetcode.com/problems/redundant-connection/) is especially natural with DSU.
+
+### Diagram and dry run: parent-based cycle detection
+
+```text
+0 --- 1
+ \   /
+   2
+```
+
+DFS starts at 0; assume 1 is its first neighbor.
+
+| DFS event | Parent | Previously visited? | Decision |
+|---|---:|---|---|
+| Enter 0 | -1 | No | Mark visited |
+| Enter 1 from 0 | 0 | No | Mark visited |
+| Inspect 0 from 1 | 0 | Yes | Ignore the edge to parent |
+| Enter 2 from 1 | 1 | No | Mark visited |
+| Inspect 0 from 2 | 1 | Yes | Not the parent → cycle |
+
+The path 0 → 1 → 2 → 0 closes the cycle. In a simple undirected graph, checking the parent prevents mistaking the reverse view of the same edge for a cycle. A BFS version stores (node, parent) in its queue and applies the same rule.
 
 ---
 
@@ -386,13 +465,37 @@ class DSU {
 ```
 
 ### Initialization / question-specific changes
-- If nodes are labelled (1 ldots n), allocate `n + 1` entries and initialize all of them.
+- If nodes are labelled 1…n, allocate `n + 1` entries and initialize all of them.
 - Redundant Connection: if `union(u, v)` returns false, that edge closes a cycle; return it.
 - Count components: initialize `components = n`; decrement only when `union` returns true.
 - Dynamic connectivity: answer each query using `find(a) == find(b)`.
-- Path compression flattens paths during finds; union by size keeps trees shallow. Together operations are amortized (O(alpha(V))), effectively constant for practical input sizes.
+- Path compression flattens paths during finds; union by size keeps trees shallow. Together operations are amortized `O(α(V))`, effectively constant for practical input sizes.
 
 **Pitfalls:** always union roots, not arbitrary nodes; DSU ignores direction, so it does not detect directed cycles.
+
+### Diagram and dry run: union by size + path compression
+
+```text
+Before union(1,2):     After union(1,2):
+  0        2                 0
+  |        |                / \
+  1        3               1   2
+                               |
+                               3
+```
+
+Use nodes 0–3. On a size tie, keep the first root as parent; this matches the template. Start with four components.
+
+| Operation | parent[0..3] afterward | Result | Components |
+|---|---|---|---:|
+| Initialize | [0,1,2,3] | All roots; sizes 1 each | 4 |
+| union(0,1) | [0,0,2,3] | Merge; size[0] = 2 | 3 |
+| union(2,3) | [0,0,2,2] | Merge; size[2] = 2 | 2 |
+| union(1,2) | [0,0,0,2] | Roots 0 and 2 merge; size[0] = 4 | 1 |
+| find(3) | [0,0,0,0] | Root 0; compress the path 3 → 2 → 0 | 1 |
+| union(3,0) | [0,0,0,0] | False (already connected; a new undirected edge closes a cycle) | 1 |
+
+Only root sizes are authoritative. Path compression makes future finds faster; union by size limits the height before compression. DSU tracks components, not mutual-friend recommendations or actual paths.
 
 ---
 
@@ -438,6 +541,26 @@ Practice:
 - [785. Is Graph Bipartite?](https://leetcode.com/problems/is-graph-bipartite/)
 - [886. Possible Bipartition](https://leetcode.com/problems/possible-bipartition/)
 
+### Diagram and dry run: two-color check
+
+```text
+  0(0) --- 1(1)
+    |        |
+  3(1) --- 2(0)
+```
+
+Color 0 with group 0 and use BFS (the DFS template assigns the same opposite-color constraint). Initially all colors are -1.
+
+| Process | Newly colored vertices | color[0..3] |
+|---|---|---|
+| Seed 0 | 0 → 0 | [0,-1,-1,-1] |
+| 0 | 1 → 1, 3 → 1 | [0,1,-1,1] |
+| 1 | 2 → 0 | [0,1,0,1] |
+| 3 | None; 2 already has opposite color | [0,1,0,1] |
+| 2 | None | [0,1,0,1] |
+
+The square is bipartite. Add edge 1—3 and we get an odd cycle; those two vertices cannot have the same color across that edge. Return false on any such conflict. Restart coloring in every uncolored component, even if the first component passed.
+
 ---
 
 ## 9. Directed cycle detection: 3-state DFS
@@ -469,7 +592,27 @@ Outer loop: for every node with `state[i] == 0`, call DFS; return true if any ca
 
 **Why a boolean visited array is insufficient:** it cannot distinguish a node on the current recursion stack from a node whose DFS has already finished. State 1 means cycle when encountered; state 2 is safe to skip.
 
-**Complexity:** (O(V+E)).
+**Complexity:** `O(V + E)`.
+
+### Diagram and dry run: active recursion versus completed node
+
+```text
+0 --> 1 --> 2
+      ^     |
+      |_____|
+```
+
+| DFS event | Active path | state[0..2] |
+|---|---|---|
+| Start | [] | [0,0,0] |
+| Enter 0 | [0] | [1,0,0] |
+| Enter 1 | [0,1] | [1,1,0] |
+| Enter 2 | [0,1,2] | [1,1,1] |
+| 2 sees 1 | [0,1,2] | [1,1,1] → cycle |
+
+State 1 is an ancestor still awaiting the return of its child call. Because the cycle is found, the template returns early before marking these calls state 2.
+
+Contrast with edges 0→1, 1→2, 0→2: explore 1 first, finish 2, finish 1, and return to 0. The state array is then [1,2,2]. The edge 0→2 reaches state 2, not an active ancestor, so it is safe to skip.
 
 ---
 
@@ -510,13 +653,37 @@ while (!queue.isEmpty()) {
 - Return an ordering: return `order` (or convert to `int[]`).
 - Lexicographically smallest valid order: use a `PriorityQueue<Integer>` for zero-indegree nodes.
 - Need levels/parallel rounds: process queue by fixed `size = queue.size()` levels.
-- Kahn's algorithm detects a cycle when fewer than (V) nodes are processed.
+- Kahn's algorithm detects a cycle when fewer than V nodes are processed.
 
 Practice:
 - [207. Course Schedule](https://leetcode.com/problems/course-schedule/)
 - [210. Course Schedule II](https://leetcode.com/problems/course-schedule-ii/)
 - [802. Find Eventual Safe States](https://leetcode.com/problems/find-eventual-safe-states/)
 - [1059. All Paths from Source Lead to Destination](https://leetcode.com/problems/all-paths-from-source-lead-to-destination/) (Premium)
+
+### Diagram and dry run: Kahn's algorithm
+
+```text
+     0
+    / \
+   v   v
+   1   2
+    \ /
+     v
+     3
+```
+
+Edges: 0→1, 0→2, 1→3, 2→3. Initially indegree = [0,1,1,2].
+
+| Step | Processed node | Remaining indegree[0..3] | Queue | Order |
+|---|---|---|---|---|
+| Start | — | [0,1,1,2] | [0] | [] |
+| 1 | 0 | [0,0,0,2] | [1,2] | [0] |
+| 2 | 1 | [0,0,0,1] | [2] | [0,1] |
+| 3 | 2 | [0,0,0,0] | [3] | [0,1,2] |
+| 4 | 3 | [0,0,0,0] | [] | [0,1,2,3] |
+
+All four nodes processed → valid order. A second valid order is [0,2,1,3]. If a dependency cycle blocks a node, its remaining indegree never reaches zero; fewer than V vertices are processed. For Course Schedule input [course, prerequisite], build prerequisite → course.
 
 ---
 
@@ -571,6 +738,25 @@ Practice:
 - [542. 01 Matrix](https://leetcode.com/problems/01-matrix/)
 - [1162. As Far from Land as Possible](https://leetcode.com/problems/as-far-from-land-as-possible/)
 
+### Diagram and dry run: simultaneous spread
+
+```text
+Initial sources (S):  Layer distances:
+S . .                 0 1 2
+. . .                 1 2 1
+. . S                 2 1 0
+```
+
+Use four-direction moves and initialize both source cells to distance zero.
+
+| BFS layer | Cells discovered at this distance |
+|---|---|
+| 0 | (0,0), (2,2) |
+| 1 | (1,0), (0,1), (1,2), (2,1) |
+| 2 | (2,0), (1,1), (0,2) |
+
+The center is reached from a nearest source in two moves. Both sources share the same initial queue; the first time a cell is reached, its distance is minimum from any source. In Rotting Oranges, count a minute only for a spread layer that rots at least one fresh orange (or use the maximum fresh-cell arrival distance).
+
 ---
 
 ## 12. 0-1 BFS
@@ -609,7 +795,7 @@ The graph construction / weight calculation:
 - Follow the cell arrow = 0; change direction = 1.
 - Enter a free cell = 0; remove an obstacle = 1 (confirm the problem's cost definition).
 - Original directed edge = 0; traversing the reverse direction = 1 for minimum edge reversals.
-- Threshold (X): edge value (le X) costs 0, edge value (>X) costs 1; if feasibility is monotonic in (X), combine with binary search on the answer.
+- Threshold X: edge value ≤ X costs 0, edge value > X costs 1; if feasibility is monotonic in X, combine with binary search on the answer.
 
 Do **not** use level count for the answer: transitions have different costs. Use distance relaxation.
 
@@ -617,7 +803,30 @@ Practice:
 - [1368. Minimum Cost to Make at Least One Valid Path in a Grid](https://leetcode.com/problems/minimum-cost-to-make-at-least-one-valid-path-in-a-grid/)
 - [2290. Minimum Obstacle Removal to Reach Corner](https://leetcode.com/problems/minimum-obstacle-removal-to-reach-corner/)
 
-**Complexity:** (O(V+E)) for the standard 0-1 BFS approach.
+**Complexity:** `O(V + E)` for the standard 0-1 BFS approach.
+
+### Diagram and dry run: 0-cost edges go first
+
+```text
+S --1--> A --1--> T
+ \
+  0
+   v
+   B --0--> A
+```
+
+Scan A then B as S's neighbors. Track the deque front on the left and distances in order (S,A,B,T).
+
+| Pop | Relaxation | Deque afterward | Distances |
+|---|---|---|---|
+| — | Start with S | [S] | [0,∞,∞,∞] |
+| S | A=1 to back; B=0 to front | [B,A] | [0,1,0,∞] |
+| B | A improves from 1 to 0; add to front | [A,A] | [0,0,0,∞] |
+| A | T=1 to back | [A,T] | [0,0,0,1] |
+| A | No improvement | [T] | [0,0,0,1] |
+| T | No outgoing edges | [] | [0,0,0,1] |
+
+Minimum cost to T = 1. The deque can contain a duplicate node after a better path is found. The template stores nodes and reads the latest distance; strict relaxation prevents redundant updates. Do not use ordinary visited-on-enqueue, because A must be allowed to improve from 1 to 0.
 
 ---
 
@@ -688,12 +897,29 @@ Practice:
 - [1293. Shortest Path in a Grid with Obstacles Elimination](https://leetcode.com/problems/shortest-path-in-a-grid-with-obstacles-elimination/) — `(r,c,obstaclesUsed)`.
 - [787. Cheapest Flights Within K Stops](https://leetcode.com/problems/cheapest-flights-within-k-stops/) — bounded stops plus cost; see the shortest-path section below.
 
+### Diagram and dry run: keep the resource in the state
+
+```text
+S # T
+. . #
+```
+
+S = (0,0), T = (0,2), # = wall. You may break at most one wall and move four directions. The state is (row,col,wallsUsed).
+
+| Layer | Example discovered states | Why they differ |
+|---|---|---|
+| 0 | (0,0,0) | Start with wall-break available |
+| 1 | (0,1,1), (1,0,0) | Right uses the break; down does not |
+| 2 | (0,2,1), (1,1,1), (1,1,0) | (1,1) is reachable with two different resource states |
+
+At (1,1,0) we can still break wall (1,2); at (1,1,1) we cannot. These are distinct nodes in the augmented graph, even though their positions and move counts match. The target is reached in two moves. For K walls, the resource index runs from 0 through K, so allocate K+1 slots.
+
 ---
 
 ## 14. Bitmask BFS
 
 ### Recognition
-Track a subset: keys collected, nodes visited, switches activated, or items picked up. A bitmask encodes which of (K) items are present.
+Track a subset: keys collected, nodes visited, switches activated, or items picked up. A bitmask encodes which of K items are present.
 
 ### Bit operations
 
@@ -742,15 +968,32 @@ return -1;
 Grid variant: `boolean[][][] visited = new boolean[m][n][1 << k];`, state `(r,c,mask)`.
 
 ### What changes?
-- Number of distinct items (K) and bit-to-item mapping.
+- Number of distinct items (`K`) and bit-to-item mapping.
 - How entering a state updates the mask.
 - Door/requirement validation: check required bit before entering.
 - Goal condition: `mask == allMask`, or a custom condition.
-- State count is exponential: practical when (K) is small.
+- State count is exponential: practical when K is small.
 
 Practice:
 - [864. Shortest Path to Get All Keys](https://leetcode.com/problems/shortest-path-to-get-all-keys/)
 - [847. Shortest Path Visiting All Nodes](https://leetcode.com/problems/shortest-path-visiting-all-nodes/)
+
+### Diagram and dry run: subset state
+
+```text
+@  a  A  b
+```
+
+Start at @; a and b are keys; A requires key a. Bits 0 and 1 represent a and b. Goal mask = (1 << 2) - 1 = 3.
+
+| Step | Cell | Mask (binary) | Change |
+|---|---|---|---|
+| 0 | @ | 00 | No keys |
+| 1 | a | 01 | OR with bit 0 |
+| 2 | A | 01 | Allowed because bit 0 is set |
+| 3 | b | 11 | OR with bit 1; goal reached |
+
+Revisiting @ after collecting a would have mask 01, a different state from the initial @ with 00. The shortest path is 3 moves. For LC 847, every starting node counts as already visited: initialize (i, 1 << i) for every i at distance 0, and update nextMask = mask | (1 << next). For key letters that are not guaranteed contiguous, map actual keys to dense bit indices or use their full fixed alphabet range.
 
 ---
 
@@ -817,6 +1060,24 @@ Practice:
 - [1631. Path With Minimum Effort](https://leetcode.com/problems/path-with-minimum-effort/)
 - [329. Longest Increasing Path in a Matrix](https://leetcode.com/problems/longest-increasing-path-in-a-matrix/)
 
+### Diagram and dry run: grid component scan
+
+```text
+1 1 0
+0 1 0
+1 0 1
+```
+
+Each 1 is land; only four-directionally adjacent land cells are connected.
+
+| Starting cell discovered by scan | Cells consumed by traversal | Island count |
+|---|---|---:|
+| (0,0) | (0,0),(0,1),(1,1) | 1 |
+| (2,0) | (2,0) | 2 |
+| (2,2) | (2,2) | 3 |
+
+The row/column scan and four neighbor checks replace the vertex scan and adjacency-list lookup. To solve shortest path in a binary matrix instead, use BFS with eight directions if the problem allows diagonals, and count according to its requested path length (cells versus edges).
+
 ---
 
 ## 16. Graph DP: DFS + memoization
@@ -879,7 +1140,9 @@ long minCost(int node) {
     long best = Long.MAX_VALUE / 4;
     for (int[] edge : weightedGraph[node]) {
         int next = edge[0], weight = edge[1];
-        best = Math.min(best, weight + minCost(next));
+        long childCost = minCost(next);
+        if (childCost == Long.MAX_VALUE / 4) continue; // unreachable
+        best = Math.min(best, weight + childCost);
     }
 
     computed[node] = true;
@@ -900,6 +1163,31 @@ The `computed[]` array avoids using a numeric sentinel that might also be a vali
 Practice:
 - [329. Longest Increasing Path in a Matrix](https://leetcode.com/problems/longest-increasing-path-in-a-matrix/) — strict increase creates a DAG.
 - [797. All Paths From Source to Target](https://leetcode.com/problems/all-paths-from-source-to-target/) — path enumeration in a DAG; standard DFS/backtracking is also natural.
+
+### Diagram and dry run: reuse answers on a DAG
+
+```text
+     A
+    / \
+   v   v
+   B   C
+    \ /
+     v
+     D
+```
+
+For longest path measured in edges, leaves have value 0. For number of paths to D, the destination contributes 1.
+
+| DFS completion | Longest-from value | Paths-to-D value |
+|---|---:|---:|
+| D | 0 | 1 |
+| B | 1 + 0 = 1 | 1 |
+| C | 1 + 0 = 1 (reuse D) | 1 (reuse D's base answer) |
+| A | max(1,1) + 1 = 2 | 1 + 1 = 2 |
+
+For weighted minimum-cost DP, replace max/sum with min(weight + child cost); initialize destination cost to zero and skip unreachable child results before adding the edge weight. If paths count vertices (e.g. increasing paths in a matrix), a leaf's longest-path length is 1 rather than 0.
+
+A strict movement condition like nextValue > currentValue makes a grid acyclic: following a cycle would require a value to be strictly greater than itself. For problems where path results are not monotone under extension (e.g. minimizing XOR), a single best value at a cell may lose information: track all reachable XOR values as an additional DP dimension.
 
 ---
 
@@ -954,12 +1242,34 @@ while (!pq.isEmpty()) {
 - Grid with arbitrary non-negative move cost: state `(r,c)`, dist is 2D.
 - Minimum-effort path uses a minimax transition: candidate effort is `max(currentEffort, abs(height difference))`, not ordinary addition.
 
-**Complexity:** (O((V+E)\log V)) with a binary heap (commonly written (O(E\log V)) for connected graphs), plus graph and distance storage.
+**Complexity:** `O((V + E) log V)` with a binary heap (commonly written `O(E log V)` for connected graphs), plus graph and distance storage.
 
 Practice:
 - [743. Network Delay Time](https://leetcode.com/problems/network-delay-time/)
 - [1514. Path with Maximum Probability](https://leetcode.com/problems/path-with-maximum-probability/)
 - [1631. Path With Minimum Effort](https://leetcode.com/problems/path-with-minimum-effort/)
+
+### Diagram and dry run: relaxation and lazy deletion
+
+```text
+A --4--> B
+ \
+  1
+   v
+   C --2--> B
+```
+
+Heap entries are shown sorted by priority for readability (Java's underlying heap array need not be sorted). Distances are from source A; order (A,B,C).
+
+| Pop | What happens | Heap afterward | Distances |
+|---|---|---|---|
+| — | Seed (A,0) | [(A,0)] | [0,∞,∞] |
+| (A,0) | Relax B=4, C=1 | [(C,1),(B,4)] | [0,4,1] |
+| (C,1) | B improves: 1+2=3 | [(B,3),(B,4)] | [0,3,1] |
+| (B,3) | Valid minimum; finalize B | [(B,4)] | [0,3,1] |
+| (B,4) | Stale: 4 != dist[B] | [] | [0,3,1] |
+
+B was discovered with cost 4 and later improved. Do not permanently visit B on its first insertion. The heap selects the globally cheapest currently known distance **from the source**, not the edge with the smallest weight from the last processed node. For a single destination and non-negative weights, return early only when the target is popped with its current distance.
 
 ---
 
@@ -977,10 +1287,30 @@ Generic shape:
 [787. Cheapest Flights Within K Stops](https://leetcode.com/problems/cheapest-flights-within-k-stops/)
 
 This is not ordinary Dijkstra with just `dist[city]`, because the number of edges/stops used affects which future routes are allowed. Common valid approaches include:
-- Bellman-Ford-style relaxation for at most (K+1) edges (we are not studying the general Bellman-Ford pattern here; this is a bounded-round solution), or
+- Bellman-Ford-style relaxation for at most K + 1 edges (we are not studying the general Bellman-Ford pattern here; this is a bounded-round solution), or
 - BFS/priority-queue search that tracks stops/edges used and applies the constraint correctly.
 
 Do not assume that keeping only the cheapest cost to each city is always sufficient when the stop budget differs. The state/constraint must be represented by your algorithm.
+
+### Diagram and dry run: cheapest path with a stop budget
+
+```text
+S --1--> A --1--> X --1--> T
+ \                ^
+  \------5--------/
+```
+
+Allow at most 1 intermediate stop, i.e. at most 2 edges. State = (city, edgesUsed), priority = total cost.
+
+| Pop (city, edges, cost) | New useful states |
+|---|---|
+| (S,0,0) | (A,1,1), (X,1,5) |
+| (A,1,1) | (X,2,2) |
+| (X,2,2) | No further edge allowed |
+| (X,1,5) | (T,2,6) |
+| (T,2,6) | Return 6 |
+
+Keeping only dist[X] = 2 loses the viable route through (X,1,5). A bounded-stop implementation must preserve the edge budget as part of its state. Initialize dist[source][0] = 0 and all other states to infinity; allocate K+2 entries for edge counts 0…K+1. Do not apply ordinary level-based BFS to arbitrary weighted edges.
 
 ---
 
@@ -1055,7 +1385,27 @@ class Solution {
 - `visitedStops`: prevents repeatedly scanning all routes serving the same stop.
 - The stop IDs can be large/sparse; a `HashSet<Integer>` avoids allocating a huge array indexed by maximum stop ID. A boolean array is also possible if its memory cost is acceptable.
 
-Expected time is (O(S)) and space (O(S+R)), where (S) is total route-stop entries and (R) is number of routes, with hash-based operations treated as expected (O(1)).
+Expected time is `O(S)` and space `O(S + R)`, where S is total route-stop entries and R is number of routes, with hash-based operations treated as expected `O(1)`.
+
+### Diagram and dry run: routes, not stops, are BFS nodes
+
+```text
+Bus 0: 1 --- 2 --- 7
+                    | transfer at 7
+Bus 1: 3 --- 6 --- 7
+
+Route graph: Bus 0 --- Bus 1
+```
+
+Source = 1, target = 6. Initialize the queue to all routes visiting 1, here [0]. Stops-to-routes index: 1→[0], 2→[0], 7→[0,1], 3→[1], 6→[1].
+
+| BFS step | Routes processed / action | Queue after action | Visited routes | Buses taken |
+|---|---|---|---|---:|
+| Start | Enqueue route 0 | [0] | {0} | 1 |
+| Level 1 | Inspect stops 1,2,7; stop 7 discovers route 1 | [1] | {0,1} | 1 |
+| Level 2 | Inspect route 1; stop 6 is the target | — | {0,1} | 2 |
+
+The first level visits stops {1,2,7}. A set/boolean array of visited stops ensures each stop-to-routes list is scanned at most once; the visited-routes array separately ensures routes are enqueued once. If IDs are bounded to 0…999999, `boolean[1_000_000]` is a valid alternative to the stop HashSet.
 
 ---
 
@@ -1084,21 +1434,21 @@ Expected time is (O(S)) and space (O(S+R)), where (S) is total route-stop entrie
 
 | Pattern | Typical time | Auxiliary space |
 |---|---:|---:|
-| DFS / BFS | (O(V+E)) | (O(V)) |
-| Connected components | (O(V+E)) | (O(V)) |
-| Bipartite / 3-state DFS | (O(V+E)) | (O(V)) |
-| Topological sort | (O(V+E)) | (O(V)) |
-| DSU operations | amortized (O(\alpha(V))) each | (O(V)) |
-| Multi-source BFS | (O(V+E)) | (O(V)) |
-| 0-1 BFS | (O(V+E)) | (O(V)) |
-| Dijkstra (binary heap) | (O((V+E)\log V)) | (O(V+E)) |
-| Graph DP on DAG | (O(V+E)) | (O(V)) |
+| DFS / BFS | `O(V + E)` | `O(V)` |
+| Connected components | `O(V + E)` | `O(V)` |
+| Bipartite / 3-state DFS | `O(V + E)` | `O(V)` |
+| Topological sort | `O(V + E)` | `O(V)` |
+| DSU operations | amortized `O(α(V))` each | `O(V)` |
+| Multi-source BFS | `O(V + E)` | `O(V)` |
+| 0-1 BFS | `O(V + E)` | `O(V)` |
+| Dijkstra (binary heap) | `O((V + E) log V)` | `O(V + E)` |
+| Graph DP on DAG | `O(V + E)` | `O(V)` |
 | State BFS | proportional to reachable states + transitions | proportional to reachable states |
-| Bitmask BFS | up to (O((V+E)2^K)) | (O(V2^K)) |
-| Grid traversal | (O(mn)) | (O(mn)) |
-| Bus Routes | expected (O(S)) | (O(S+R)) |
+| Bitmask BFS | up to `O((V + E) × 2^K)` | `O(V × 2^K)` |
+| Grid traversal | `O(mn)` | `O(mn)` |
+| Bus Routes | expected `O(S)` | `O(S + R)` |
 
-For an (m\times n) grid, ordinary traversal is (O(mn)). State dimensions multiply the state count.
+For an m × n grid, ordinary traversal is `O(mn)`. State dimensions multiply the state count.
 
 ---
 
@@ -1110,7 +1460,7 @@ For an (m\times n) grid, ordinary traversal is (O(mn)). State dimensions multipl
 4. **Using 0-1 BFS on non-binary weights:** every edge must cost 0 or 1.
 5. **Visited too early/late:** mark BFS states when enqueuing; Dijkstra must allow a later shorter distance and ignore stale heap entries.
 6. **Visited doesn't include all state dimensions:** `(node,resource=0)` differs from `(node,resource=1)`.
-7. **Bitmask sizing:** for (K) bits there are `1 << K` masks; `allMask = (1 << K) - 1`. Ensure K is small enough for int bit operations.
+7. **Bitmask sizing:** for K bits there are `1 << K` masks; `allMask = (1 << K) - 1`. Ensure K is small enough for int bit operations.
 8. **Disconnected graphs:** use an outer loop for components, bipartite checks, and cycle detection.
 9. **Directed vs undirected cycle:** parent-based undirected DFS is not directed-cycle detection; directed graphs need recursion-stack state or another directed-cycle algorithm.
 10. **Topological sort:** processed count less than V means a cycle exists.
